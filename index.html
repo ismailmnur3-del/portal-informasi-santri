@@ -172,7 +172,9 @@
         openServiceDialog(event.data);
         return;
       }
-      if (event.data.type === 'PORTAL_IDENTITY_REQUEST' && isServiceFrameSource(event.source)) {
+      if (event.data.type === 'PORTAL_IDENTITY_REQUEST') {
+        const isAppsScriptFrame = event.origin === 'https://script.google.com' || event.origin.endsWith('-script.googleusercontent.com');
+        if (serviceDialog.hidden || !activeServiceIdentity || (!isServiceFrameSource(event.source) && !isAppsScriptFrame)) return;
         event.source.postMessage({ type: 'PORTAL_IDENTITY', identity: activeServiceIdentity }, event.origin);
         return;
       }
