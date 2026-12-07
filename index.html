@@ -73,6 +73,7 @@
     const supportsWebInstall = typeof Navigator !== 'undefined' && typeof Navigator.prototype.install === 'function';
     let deferredInstallPrompt = null;
     let activeServiceIdentity = '';
+    let identityBroadcastTimer = null;
 
     function updateInstallDialog() {
       const promptAvailable = supportsWebInstall || Boolean(deferredInstallPrompt);
@@ -141,6 +142,26 @@
     }
 
 
+    function broadcastServiceIdentity() {
+      if (serviceDialog.hidden || !activeServiceIdentity) return;
+      const pending = [serviceFrame.contentWindow];
+      const visited = new Set();
+
+      while (pending.length) {
+        const current = pending.pop();
+        if (!current || visited.has(current)) continue;
+        visited.add(current);
+        try {
+          current.postMessage({ type: 'PORTAL_IDENTITY', identity: activeServiceIdentity }, '*');
+          for (let index = 0; index < current.frames.length; index += 1) {
+            pending.push(current.frames[index]);
+          }
+        } catch (error) {
+          // Ignore frames that are no longer available while the service loads.
+        }
+      }
+    }
+
     function openServiceDialog(data) {
       const page = String(data.page || '');
       const identity = String(data.identity || '').trim();
@@ -154,11 +175,25 @@
       serviceFrame.title = servicePageTitles[page];
       serviceFrame.src = serviceUrl.toString();
       serviceDialog.hidden = false;
+      if (identityBroadcastTimer) window.clearInterval(identityBroadcastTimer);
+      let broadcastAttempts = 0;
+      identityBroadcastTimer = window.setInterval(() => {
+        if (serviceDialog.hidden || !activeServiceIdentity || broadcastAttempts >= 24) {
+          window.clearInterval(identityBroadcastTimer);
+          identityBroadcastTimer = null;
+          return;
+        }
+        broadcastServiceIdentity();
+        broadcastAttempts += 1;
+      }, 500);
+      broadcastServiceIdentity();
       serviceClose.focus();
     }
 
     function closeServiceDialog() {
       serviceDialog.hidden = true;
+      if (identityBroadcastTimer) window.clearInterval(identityBroadcastTimer);
+      identityBroadcastTimer = null;
       activeServiceIdentity = '';
       serviceFrame.src = 'about:blank';
       portalFrame.focus();
