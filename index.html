@@ -72,6 +72,7 @@
     const servicePageTitles = { jajan: 'Jajan Santri', tagihan: 'Tagihan Pembayaran', nilai: 'Nilai Santri', pelanggaran: 'Pelanggaran Santri' };
     const supportsWebInstall = typeof Navigator !== 'undefined' && typeof Navigator.prototype.install === 'function';
     let deferredInstallPrompt = null;
+    let activeServiceIdentity = '';
 
     function updateInstallDialog() {
       const promptAvailable = supportsWebInstall || Boolean(deferredInstallPrompt);
@@ -115,14 +116,40 @@
         }
       }
       return false;
-    }    function openServiceDialog(data) {
+    }
+
+
+    function isServiceFrameSource(source) {
+      const pending = [serviceFrame.contentWindow];
+      const visited = new Set();
+
+      while (pending.length) {
+        const current = pending.pop();
+        if (current === source) return true;
+        if (visited.has(current)) continue;
+        visited.add(current);
+
+        try {
+          for (let index = 0; index < current.frames.length; index += 1) {
+            pending.push(current.frames[index]);
+          }
+        } catch (error) {
+          // Ignore inaccessible frames while checking nested sources.
+        }
+      }
+      return false;
+    }
+
+
+    function openServiceDialog(data) {
       const page = String(data.page || '');
       const identity = String(data.identity || '').trim();
       if (!Object.prototype.hasOwnProperty.call(servicePageTitles, page) || !identity || identity.length > 100) return;
       const serviceUrl = new URL(portalFrame.src);
       serviceUrl.search = '';
       serviceUrl.searchParams.set('page', page);
-      serviceUrl.hash = new URLSearchParams({ portalNis: identity }).toString();
+      serviceUrl.hash = '';
+      activeServiceIdentity = identity;
       serviceTitle.textContent = servicePageTitles[page];
       serviceFrame.title = servicePageTitles[page];
       serviceFrame.src = serviceUrl.toString();
@@ -132,6 +159,7 @@
 
     function closeServiceDialog() {
       serviceDialog.hidden = true;
+      activeServiceIdentity = '';
       serviceFrame.src = 'about:blank';
       portalFrame.focus();
     }
@@ -139,13 +167,27 @@
 
 
     window.addEventListener('message', (event) => {
-      if (!isPortalFrameSource(event.source)) return;      if (!event.data) return;
-      if (event.data.type === 'PORTAL_TAB_OPEN') { openServiceDialog(event.data); return; }
-      if (event.data.type !== 'PORTAL_INSTALL_REQUEST') return;
+      if (!event.data) return;
+      if (event.data.type === 'PORTAL_TAB_OPEN' && isPortalFrameSource(event.source)) {
+        openServiceDialog(event.data);
+        return;
+      }
+      if (event.data.type === 'PORTAL_IDENTITY_REQUEST' && isServiceFrameSource(event.source)) {
+        event.source.postMessage({ type: 'PORTAL_IDENTITY', identity: activeServiceIdentity }, event.origin);
+        return;
+      }
+      if (event.data.type === 'PORTAL_TAB_CLOSE' && isServiceFrameSource(event.source)) {
+        closeServiceDialog();
+        return;
+      }
+      if (event.data.type !== 'PORTAL_INSTALL_REQUEST' || !isPortalFrameSource(event.source)) return;
       updateInstallDialog();
       installDialog.hidden = false;
       document.getElementById('install-close').focus();
-    });    serviceClose.addEventListener('click', closeServiceDialog);
+    });
+
+
+    serviceClose.addEventListener('click', closeServiceDialog);
     serviceDialog.addEventListener('click', (event) => { if (event.target === serviceDialog) closeServiceDialog(); });
     window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !serviceDialog.hidden) closeServiceDialog(); });
 
